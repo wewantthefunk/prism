@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prism — AI Text Detector</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #f87171;
+      --success: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 2rem 1rem 3rem;
+    }
+    h1 { margin: 0 0 0.5rem; font-size: 2rem; }
+    p.lead { color: var(--muted); margin-top: 0; }
+    textarea {
+      width: 100%;
+      min-height: 220px;
+      padding: 1rem;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: var(--panel);
+      color: var(--text);
+      resize: vertical;
+      font: inherit;
+    }
+    button {
+      margin-top: 1rem;
+      background: var(--accent);
+      color: #082f49;
+      border: 0;
+      border-radius: 999px;
+      padding: 0.75rem 1.25rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    #result {
+      margin-top: 1.5rem;
+      padding: 1rem 1.25rem;
+      border-radius: 12px;
+      background: var(--panel);
+      display: none;
+    }
+    #result.error { border: 1px solid var(--danger); }
+    #result.success { border: 1px solid #334155; }
+    .verdict-ai { color: var(--danger); font-weight: 700; }
+    .verdict-human { color: var(--success); font-weight: 700; }
+    dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.35rem 1rem;
+      margin: 1rem 0 0;
+    }
+    dt { color: var(--muted); }
+    .note { color: var(--muted); font-size: 0.9rem; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Prism</h1>
+    <p class="lead">Self-hosted AI text detection using GPT-2 perplexity and burstiness.</p>
+
+    <form id="analyze-form">
+      {% csrf_token %}
+      <label for="text">Paste text to analyze</label>
+      <textarea id="text" name="text" placeholder="Enter at least a few sentences..."></textarea>
+      <button type="submit" id="submit-btn">Analyze</button>
+    </form>
+
+    <div id="result" role="status" aria-live="polite"></div>
+  </main>
+
+  <script>
+    const form = document.getElementById("analyze-form");
+    const result = document.getElementById("result");
+    const submitBtn = document.getElementById("submit-btn");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = document.getElementById("text").value.trim();
+      result.style.display = "none";
+      submitBtn.disabled = true;
+
+      try {
+        const response = await fetch("/api/analyze/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value,
+          },
+          body: JSON.stringify({ text }),
+        });
+        const data = await response.json();
+        result.style.display = "block";
+
+        if (!response.ok || data.error) {
+          result.className = "error";
+          result.textContent = data.error || "Request failed.";
+          return;
+        }
+
+        result.className = "success";
+        const verdictClass = data.verdict.includes("AI") ? "verdict-ai" : "verdict-human";
+        result.innerHTML = `
+          <p class="${verdictClass}">${data.verdict}</p>
+          <dl>
+            <dt>Average perplexity</dt><dd>${data.avg_perplexity}</dd>
+            <dt>Burstiness</dt><dd>${data.burstiness}</dd>
+            <dt>Sentences analyzed</dt><dd>${data.sentence_count}</dd>
+          </dl>
+          <p class="note">${data.confidence_note}</p>
+        `;
+      } catch (error) {
+        result.style.display = "block";
+        result.className = "error";
+        result.textContent = "Network error while analyzing text.";
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
