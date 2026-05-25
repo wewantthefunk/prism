@@ -5,6 +5,16 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+
+def _normalize_allowed_host(host: str) -> str:
+    """Strip accidental scheme/port suffixes from ALLOWED_HOSTS entries."""
+    value = host.strip()
+    for prefix in ("https://", "http://"):
+        if value.lower().startswith(prefix):
+            value = value[len(prefix) :]
+    return value.rstrip("/").split(":")[0]
+
+
 SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
     "django-insecure-change-me-before-production",
@@ -13,9 +23,11 @@ SECRET_KEY = os.getenv(
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() in {"1", "true", "yes"}
 
 ALLOWED_HOSTS = [
-    host.strip()
+    normalized
     for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if host.strip()
+    for normalized in [_normalize_allowed_host(host)]
+    if normalized
 ]
 
 CSRF_TRUSTED_ORIGINS = [
