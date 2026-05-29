@@ -14,6 +14,6 @@ class CheckerConfig(AppConfig):
             return
 
         if os.environ.get("PRISM_PRELOAD_MODEL", "true").lower() in {"1", "true", "yes"}:
-            from prism.detector import get_checker
+            from prism.detector import preload_detectors
 
-            get_checker()
+            preload_detectors()

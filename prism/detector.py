@@ -13,20 +13,60 @@ import numpy as np
 import torch
 from transformers import GPT2LMHeadModel, GPT2Tokenizer
 
+from prism.verdict import heuristic_verdict
+
 logger = logging.getLogger(__name__)
 
-_checker_instance: "SimpleAIChecker | None" = None
+DETECTOR_CHOICES: dict[str, str] = {
+    "fakespot": "RoBERTa (Fakespot v1)",
+    "deberta": "DeBERTa (Desklib v1)",
+    "roberta": "RoBERTa (HC3 / ChatGPT)",
+    "heuristic": "GPT-2 Heuristic",
+}
+
+CLASSIFIER_DETECTORS = {"roberta", "fakespot", "deberta"}
+DEFAULT_DETECTOR = "fakespot"
+
+_checker_instances: dict[str, object] = {}
 _checker_lock = threading.Lock()
 
 
-def get_checker() -> "SimpleAIChecker":
-    """Return a process-wide singleton checker instance."""
-    global _checker_instance
-    if _checker_instance is None:
+def get_detector_choices() -> dict[str, str]:
+    """Return available detector ids mapped to display labels."""
+    return dict(DETECTOR_CHOICES)
+
+
+def get_checker(detector: str | None = None):
+    """Return a process-wide singleton for the requested detector."""
+    detector_id = (detector or DEFAULT_DETECTOR).strip().lower()
+    if detector_id not in DETECTOR_CHOICES:
+        raise ValueError(
+            f"Unknown detector: {detector_id}. "
+            f"Choose one of: {', '.join(DETECTOR_CHOICES)}."
+        )
+
+    if detector_id not in _checker_instances:
         with _checker_lock:
-            if _checker_instance is None:
-                _checker_instance = SimpleAIChecker()
-    return _checker_instance
+            if detector_id not in _checker_instances:
+                if detector_id == "heuristic":
+                    _checker_instances[detector_id] = SimpleAIChecker()
+                elif detector_id in CLASSIFIER_DETECTORS:
+                    from prism.classifier_detector import build_classifier_checker
+
+                    _checker_instances[detector_id] = build_classifier_checker(detector_id)
+    return _checker_instances[detector_id]
+
+
+def preload_detectors() -> None:
+    """Load configured detectors into memory."""
+    preload_list = os.getenv(
+        "PRISM_PRELOAD_DETECTORS",
+        "heuristic,fakespot",
+    )
+    for detector_id in preload_list.split(","):
+        detector_id = detector_id.strip().lower()
+        if detector_id in DETECTOR_CHOICES:
+            get_checker(detector_id)
 
 
 class SimpleAIChecker:
@@ -119,18 +159,19 @@ class SimpleAIChecker:
 
         avg_perplexity = float(np.mean(perplexities))
         burstiness = float(np.std(perplexities))
-        is_ai_likely = (
-            avg_perplexity < self.perplexity_threshold
-            and burstiness < self.burstiness_threshold
+        verdict_info = heuristic_verdict(
+            avg_perplexity,
+            burstiness,
+            self.perplexity_threshold,
+            self.burstiness_threshold,
         )
 
         return {
+            "detector": "heuristic",
             "avg_perplexity": round(avg_perplexity, 2),
             "burstiness": round(burstiness, 2),
             "sentence_count": len(sentences),
-            "verdict": "Likely AI-Generated" if is_ai_likely else "Likely Human-Written",
-            "confidence_note": (
-                "Heuristic result based on perplexity and burstiness. "
-                "Not a definitive classifier."
-            ),
+            "verdict": verdict_info["verdict"],
+            "signal_strength": verdict_info["signal_strength"],
+            "confidence_note": verdict_info["confidence_note"],
         }

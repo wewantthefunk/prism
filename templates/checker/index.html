@@ -14,6 +14,7 @@
       --accent: #38bdf8;
       --danger: #f87171;
       --success: #4ade80;
+      --warning: #fbbf24;
     }
     * { box-sizing: border-box; }
     body {
@@ -63,6 +64,7 @@
     #result.success { border: 1px solid #334155; }
     .verdict-ai { color: var(--danger); font-weight: 700; }
     .verdict-human { color: var(--success); font-weight: 700; }
+    .verdict-uncertain { color: var(--warning); font-weight: 700; }
     dl {
       display: grid;
       grid-template-columns: max-content 1fr;
@@ -71,15 +73,36 @@
     }
     dt { color: var(--muted); }
     .note { color: var(--muted); font-size: 0.9rem; margin-top: 1rem; }
+    label {
+      display: block;
+      margin-bottom: 0.5rem;
+      color: var(--muted);
+    }
+    select {
+      width: 100%;
+      margin-bottom: 1rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+    }
   </style>
 </head>
 <body>
   <main>
     <h1>Prism</h1>
-    <p class="lead">Self-hosted AI text detection using GPT-2 perplexity and burstiness.</p>
+    <p class="lead">Self-hosted AI text detection with multiple models and signal-based scoring.</p>
 
     <form id="analyze-form">
       {% csrf_token %}
+      <label for="detector">Detector</label>
+      <select id="detector" name="detector">
+        {% for detector_id, detector_label in detectors.items %}
+        <option value="{{ detector_id }}"{% if detector_id == default_detector %} selected{% endif %}>{{ detector_label }}</option>
+        {% endfor %}
+      </select>
       <label for="text">Paste text to analyze</label>
       <textarea id="text" name="text" placeholder="Enter at least a few sentences..."></textarea>
       <button type="submit" id="submit-btn">Analyze</button>
@@ -93,9 +116,24 @@
     const result = document.getElementById("result");
     const submitBtn = document.getElementById("submit-btn");
 
+    function verdictClass(data) {
+      const strength = data.signal_strength || "";
+      if (strength.includes("ai")) return "verdict-ai";
+      if (strength.includes("human")) return "verdict-human";
+      if (strength === "uncertain") return "verdict-uncertain";
+      if ((data.verdict || "").toLowerCase().includes("ai")) return "verdict-ai";
+      return "verdict-human";
+    }
+
+    function formatChunkScores(scores) {
+      if (!scores || scores.length <= 1) return "";
+      return `<dt>Chunk scores</dt><dd>${scores.join(", ")}</dd>`;
+    }
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = document.getElementById("text").value.trim();
+      const detector = document.getElementById("detector").value;
       result.style.display = "none";
       submitBtn.disabled = true;
 
@@ -106,7 +144,7 @@
             "Content-Type": "application/json",
             "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value,
           },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, detector }),
         });
         const data = await response.json();
         result.style.display = "block";
@@ -118,13 +156,40 @@
         }
 
         result.className = "success";
-        const verdictClass = data.verdict.includes("AI") ? "verdict-ai" : "verdict-human";
-        result.innerHTML = `
-          <p class="${verdictClass}">${data.verdict}</p>
-          <dl>
+        const detectorLabel = document.querySelector(
+          `#detector option[value="${data.detector}"]`
+        )?.textContent || data.detector;
+
+        let metrics = "";
+        if (data.detector === "heuristic") {
+          metrics = `
             <dt>Average perplexity</dt><dd>${data.avg_perplexity}</dd>
             <dt>Burstiness</dt><dd>${data.burstiness}</dd>
             <dt>Sentences analyzed</dt><dd>${data.sentence_count}</dd>
+          `;
+        } else {
+          metrics = `
+            <dt>AI score</dt><dd>${data.ai_score_percent ?? (data.ai_score * 100).toFixed(1)}%</dd>
+            <dt>Human score</dt><dd>${(data.human_score * 100).toFixed(1)}%</dd>
+            <dt>Chunks analyzed</dt><dd>${data.chunk_count}</dd>
+            ${formatChunkScores(data.chunk_scores)}
+          `;
+          if (data.label) {
+            metrics += `<dt>Model label</dt><dd>${data.label}</dd>`;
+          }
+          if (data.chunk_count > 1) {
+            metrics += `
+              <dt>Max chunk AI score</dt><dd>${(data.max_ai_score * 100).toFixed(1)}%</dd>
+              <dt>Min chunk AI score</dt><dd>${(data.min_ai_score * 100).toFixed(1)}%</dd>
+            `;
+          }
+        }
+
+        result.innerHTML = `
+          <p class="${verdictClass(data)}">${data.verdict}</p>
+          <dl>
+            <dt>Detector</dt><dd>${detectorLabel}</dd>
+            ${metrics}
           </dl>
           <p class="note">${data.confidence_note}</p>
         `;

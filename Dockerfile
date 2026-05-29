@@ -19,7 +19,10 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 COPY . .
 
 RUN python -c "import nltk; nltk.download('punkt'); nltk.download('punkt_tab')" \
-    && python -c "from transformers import GPT2LMHeadModel, GPT2Tokenizer; GPT2Tokenizer.from_pretrained('gpt2'); GPT2LMHeadModel.from_pretrained('gpt2')"
+    && python -c "from transformers import GPT2LMHeadModel, GPT2Tokenizer; GPT2Tokenizer.from_pretrained('gpt2'); GPT2LMHeadModel.from_pretrained('gpt2')" \
+    && python -c "from transformers import AutoModelForSequenceClassification, AutoTokenizer; AutoTokenizer.from_pretrained('Hello-SimpleAI/chatgpt-detector-roberta'); AutoModelForSequenceClassification.from_pretrained('Hello-SimpleAI/chatgpt-detector-roberta')" \
+    && python -c "from transformers import AutoModelForSequenceClassification, AutoTokenizer; AutoTokenizer.from_pretrained('fakespot-ai/roberta-base-ai-text-detection-v1'); AutoModelForSequenceClassification.from_pretrained('fakespot-ai/roberta-base-ai-text-detection-v1')" \
+    && python -c "from transformers import AutoTokenizer; from prism.desklib_model import DesklibAIDetectionModel; AutoTokenizer.from_pretrained('desklib/ai-text-detector-v1.01'); DesklibAIDetectionModel.from_pretrained('desklib/ai-text-detector-v1.01')"
 
 RUN python manage.py collectstatic --noinput
 

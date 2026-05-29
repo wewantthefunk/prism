@@ -1,3 +1,15 @@
-from prism.detector import SimpleAIChecker, get_checker
+from prism.detector import (
+    DEFAULT_DETECTOR,
+    SimpleAIChecker,
+    get_checker,
+    get_detector_choices,
+    preload_detectors,
+)
 
-__all__ = ["SimpleAIChecker", "get_checker"]
+__all__ = [
+    "DEFAULT_DETECTOR",
+    "SimpleAIChecker",
+    "get_checker",
+    "get_detector_choices",
+    "preload_detectors",
+]
